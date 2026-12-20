@@ -7,7 +7,7 @@ on:
     branches: [ main ]
 
 jobs:
-  docker:
+  build-scan-push:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -16,41 +16,13 @@ jobs:
       - name: Verify required files
         run: test -f index.html && test -f Dockerfile
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to Docker Hub
-        if: github.event_name == 'push'
-        uses: docker/login-action@v3
-        with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build and push image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: ${{ github.event_name == 'push' }}
-          tags: |
-            ${{ vars.DOCKERHUB_USERNAME }}/tetris-lab:${{ github.sha }}
-            ${{ vars.DOCKERHUB_USERNAME }}/tetris-lab:latest
-
-  trivy-scan:
-    needs: docker
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Scan image for CVEs
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: image
-          image-ref: chishiya57/tetris-lab:${{ github.sha }}
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          severity: CRITICAL,HIGH
+      - name: Build local candidate image
+        run: |
+          docker build \
+            -t tetris-lab:candidate \
+            -t ${{ vars.DOCKERHUB_USERNAME }}/tetris-lab:${{ github.sha }} \
+            -t ${{ vars.DOCKERHUB_USERNAME }}/tetris-lab:latest \
+            .
 
       - name: Scan repo for secrets and misconfigurations
         uses: aquasecurity/trivy-action@v0.36.0
@@ -60,3 +32,26 @@ jobs:
           scanners: secret,misconfig
           format: table
           exit-code: "1"
+
+      - name: Scan built image before push
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: tetris-lab:candidate
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push verified image
+        if: github.event_name == 'push'
+        run: |
+          docker push ${{ vars.DOCKERHUB_USERNAME }}/tetris-lab:${{ github.sha }}
+          docker push ${{ vars.DOCKERHUB_USERNAME }}/tetris-lab:latest
