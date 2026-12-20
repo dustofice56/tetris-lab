@@ -1,0 +1,87 @@
+cat << 'EOF' > index.html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tetris Lab</title>
+  <style>
+    body { background: #0f172a; color: #f8fafc; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    canvas { background: #020617; border: 2px solid #334155; }
+    .meta { margin-bottom: 10px; font-size: 1.1rem; }
+  </style>
+</head>
+<body>
+  <div class="meta">Score: <span id="score">0</span></div>
+  <canvas id="game" width="240" height="400"></canvas>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    ctx.scale(20, 20);
+    const colors = [null, '#a855f7', '#eab308', '#f97316', '#3b82f6', '#06b6d4', '#22c55e', '#ef4444'];
+    const arena = Array.from({ length: 20 }, () => Array(12).fill(0));
+    const shapes = {
+      T: [[0,1,0],[1,1,1],[0,0,0]],
+      O: [[2,2],[2,2]],
+      L: [[0,3,0],[0,3,0],[0,3,3]],
+      J: [[0,4,0],[0,4,0],[4,4,0]],
+      I: [[0,5,0,0],[0,5,0,0],[0,5,0,0],[0,5,0,0]],
+      S: [[0,6,6],[6,6,0],[0,0,0]],
+      Z: [[7,7,0],[0,7,7],[0,0,0]],
+    };
+    const player = { pos: { x: 0, y: 0 }, matrix: null, score: 0 };
+    const collide = () => player.matrix.some((row, y) => row.some((v, x) => v && (arena[y + player.pos.y]?.[x + player.pos.x] ?? 1) !== 0));
+    const merge = () => player.matrix.forEach((row, y) => row.forEach((v, x) => { if (v) arena[y + player.pos.y][x + player.pos.x] = v; }));
+    const sweep = () => {
+      for (let y = arena.length - 1; y >= 0; y--) {
+        if (arena[y].every(Boolean)) {
+          arena.splice(y, 1);
+          arena.unshift(Array(12).fill(0));
+          player.score += 100;
+          y++;
+        }
+      }
+    };
+    const rotate = (m, dir) => {
+      for (let y = 0; y < m.length; y++) for (let x = 0; x < y; x++) [m[x][y], m[y][x]] = [m[y][x], m[x][y]];
+      dir > 0 ? m.forEach(r => r.reverse()) : m.reverse();
+    };
+    const reset = () => {
+      const keys = Object.keys(shapes);
+      player.matrix = shapes[keys[(Math.random() * keys.length) | 0]].map(r => [...r]);
+      player.pos = { x: 4, y: 0 };
+      if (collide()) { arena.forEach(r => r.fill(0)); player.score = 0; }
+      document.getElementById('score').textContent = player.score;
+    };
+    const drop = () => {
+      player.pos.y++;
+      if (collide()) { player.pos.y--; merge(); sweep(); reset(); }
+      dropCounter = 0;
+    };
+    let dropCounter = 0, last = 0;
+    const loop = (t = 0) => {
+      dropCounter += t - last; last = t;
+      if (dropCounter > 650) drop();
+      ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, 12, 20);
+      [arena, player.matrix].forEach((m, i) => {
+        const ox = i ? player.pos.x : 0, oy = i ? player.pos.y : 0;
+        m.forEach((row, y) => row.forEach((v, x) => { if (v) { ctx.fillStyle = colors[v]; ctx.fillRect(x + ox, y + oy, 1, 1); } }));
+      });
+      requestAnimationFrame(loop);
+    };
+    document.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft') { player.pos.x--; if (collide()) player.pos.x++; }
+      if (e.key === 'ArrowRight') { player.pos.x++; if (collide()) player.pos.x--; }
+      if (e.key === 'ArrowDown') drop();
+      if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') { rotate(player.matrix, 1); if (collide()) rotate(player.matrix, -1); }
+    });
+    reset(); loop();
+  </script>
+</body>
+</html>
+EOF
+
+cat << 'EOF' > Dockerfile
+FROM nginx:alpine
+COPY index.html /usr/share/nginx/html/index.html
+EXPOSE 80
+EOF
